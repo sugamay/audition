@@ -63,5 +63,6 @@ tail -f /tmp/audition_run.log
 Keep the laptop plugged in with the lid open. Closing the lid puts it to sleep and takes every agent offline.
 
 ## Automated checks
+- `.venv/bin/python live_demo.py`: plays the whole demo live through Agentverse (Answer Key, Trusted Desk with failover, Reply Check) and prints every exchange, in about 3 minutes.
 - `.venv/bin/python selftest.py`: offline, about 30 s. It runs a full demo audition plus a live rug pull and prints `SELFTEST PASS`.
 - `.venv/bin/python remote_check.py --to <address> "<message>"`: talks to any agent through Agentverse, the same path ASI:One uses, and prints every reply with timings.

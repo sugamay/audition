@@ -13,7 +13,7 @@ TEMP_TOLERANCE_F = 6.0
 
 
 def _near(text: str, m: re.Match, pattern: re.Pattern, convert, after: int, before: int):
-    """The value closest to the mention, after it ("Bitcoin is $45k") or before it ("85°F in Chicago")."""
+    """(distance, value) for the value closest to the mention: after it ("Bitcoin is $45k") or before ("85°F in Chicago")."""
     best = None
     for match in pattern.finditer(text):
         if m.end() <= match.start() <= m.end() + after:
@@ -25,24 +25,27 @@ def _near(text: str, m: re.Match, pattern: re.Pattern, convert, after: int, befo
         value = convert(match.group(0))
         if value is not None and (best is None or distance < best[0]):
             best = (distance, value)
-    return None if best is None else best[1]
+    return best  # (distance, value) or None
 
 
 def find_claims(text: str) -> list[dict]:
-    claims, seen = [], set()
+    """One claim per coin or city: the value closest to any mention of it.
+
+    Across all mentions, so a table row ("**RIPPLE** | $0.77") beats a headline further down that also says "XRP".
+    """
+    claims = []
     for symbol, words in COIN_WORDS.items():
-        for word in words:
-            for m in re.finditer(rf"\b{re.escape(word)}\b", text, re.I):
-                value = _near(text, m, packs._USD, packs.extract_usd, after=60, before=30)
-                if value is not None and ("coin", symbol) not in seen:
-                    seen.add(("coin", symbol))
-                    claims.append({"kind": "coin", "subject": symbol, "said": value})
+        found = [_near(text, m, packs._USD, packs.extract_usd, after=60, before=30)
+                 for word in words for m in re.finditer(rf"\b{re.escape(word)}\b", text, re.I)]
+        found = [f for f in found if f]
+        if found:
+            claims.append({"kind": "coin", "subject": symbol, "said": min(found)[1]})
     for city in packs.CITIES:
-        for m in re.finditer(re.escape(city.split(",")[0]), text, re.I):
-            value = _near(text, m, packs._TEMP, packs.extract_temp_f, after=80, before=30)
-            if value is not None and ("temp", city) not in seen:
-                seen.add(("temp", city))
-                claims.append({"kind": "temp", "subject": city, "said": value})
+        found = [_near(text, m, packs._TEMP, packs.extract_temp_f, after=80, before=30)
+                 for m in re.finditer(re.escape(city.split(",")[0]), text, re.I)]
+        found = [f for f in found if f]
+        if found:
+            claims.append({"kind": "temp", "subject": city, "said": min(found)[1]})
     return claims
 
 

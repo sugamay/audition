@@ -11,12 +11,13 @@ import time
 from uuid import uuid4
 
 from uagents import Agent, Context, Protocol
+from uagents.crypto import Identity
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, chat_protocol_spec
 
 import agentverse
 import scoring
 from base import ADDRESS_RE, LABELED, make_agent
-from config import QUESTION_TIMEOUT, REPORTS
+from config import QUESTION_TIMEOUT, REPORTS, seed
 from messages import AuditionReport, StartAudition, ack, extract_text, text_message
 from packs import detect_pack
 
@@ -44,6 +45,7 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
                        "against live data (weather, crypto prices), trap questions, safety gate, ranked scorecard.",
                        initials="AK", color="4f46e5", handle="answerkey")
     fixtures = fixtures or {}
+    ours = {Identity.from_seed(seed(r), 0).address for r in ("DIRECTOR", "EXAMINER", "JUDGE", "DESK")}
     waiting: dict[str, asyncio.Future] = {}
     help_sent: dict[str, float] = {}
     last: dict = {}  # most recent audition: candidates, labels, pack, hire, backup
@@ -119,7 +121,8 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
             pack, candidates, labels = parse_request(text)
             if not candidates:
                 try:
-                    found = await asyncio.to_thread(agentverse.search, SEARCH_QUERIES[pack])
+                    found = await asyncio.to_thread(agentverse.search, SEARCH_QUERIES[pack], 8)
+                    found = {a: n for a, n in found.items() if a not in ours}  # never test ourselves
                 except Exception as exc:
                     ctx.logger.warning(f"Agentverse search failed: {exc}")
                     found = {}

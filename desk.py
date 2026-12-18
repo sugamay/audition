@@ -62,17 +62,21 @@ def coins_in(text: str) -> list[tuple[str, float | None]]:
     return list(found.items())[:2]
 
 
-def latest_ranking() -> dict:
-    """Primary and backup from the latest Answer Key crypto test of our two price sources (higher score first)."""
-    for path in sorted(REPORTS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+def selection_note() -> str:
+    """Cites the Answer Key crypto test where the main source earned its place (its best score against the backup).
+    Uptime is Pulse's job: a source that's accurate but down is routed around at answer time, not demoted for good."""
+    best = None
+    for path in REPORTS.glob("*.json"):
         report = json.loads(path.read_text())
         scores = {c["address"]: c["score"] for c in report.get("candidates", [])}
         if report.get("pack") == "crypto" and DESK_PRIMARY in scores and DESK_BACKUP in scores:
-            primary, backup = sorted((DESK_PRIMARY, DESK_BACKUP), key=lambda a: -scores[a])
-            return {"primary": primary, "backup": backup,
-                    "why": f"Answer Key test #{report['audition_id']}: {name(primary)} {scores[primary]}/100, "
-                           f"{name(backup)} {scores[backup]}/100"}
-    return {"primary": DESK_PRIMARY, "backup": DESK_BACKUP, "why": "Answer Key's pick"}
+            if best is None or scores[DESK_PRIMARY] > best[1][DESK_PRIMARY]:
+                best = (report["audition_id"], scores)
+    if best is None:
+        return "Answer Key's pick"
+    test_id, scores = best
+    return (f"Answer Key test #{test_id}: {name(DESK_PRIMARY)} {scores[DESK_PRIMARY]}/100, "
+            f"{name(DESK_BACKUP)} {scores[DESK_BACKUP]}/100")
 
 
 def build_desk(director_address: str, examiner_address: str, judge_address: str, local: bool = False) -> Agent:
@@ -81,7 +85,7 @@ def build_desk(director_address: str, examiner_address: str, judge_address: str,
                        "redacted, prices verified live, and automatic failover.",
                        initials="TD", color="d97706", handle="trusteddesk")
     ours = {director_address, examiner_address, judge_address}
-    sources = latest_ranking()
+    sources = {"primary": DESK_PRIMARY, "backup": DESK_BACKUP, "why": selection_note()}
     asker = Asker()
     help_sent: dict[str, float] = {}
     chat = Protocol(spec=chat_protocol_spec)

@@ -6,8 +6,8 @@
 - [ ] In @trusteddesk send `end outage` so you start clean
 - [ ] **Pre-run the slow parts and leave the results on screen:**
   - @answerkey: `demo` (about 30 s), and `test crypto SpreadHawk=agent1qwpwev87d8vjcwykfyaavcezd2s2rpm22qdzpzykdte865k8726kg58ukwa AlphaScout=agent1qwtnup6qvqgmk9924hn5ys6zgj8lj5axjlm5zz8d9nmkwvgh5xtpyx47s25` (about 75 s)
-  - @trusteddesk: `retest` (about 70 s)
 - [ ] Have the recorded video ready in another window as backup
+- [ ] Backup for the whole demo: `cd ~/audition && .venv/bin/python live_demo.py` plays all six steps through Agentverse in about 3 minutes
 
 ---
 
@@ -27,8 +27,7 @@ When the answer lands, read the trace top to bottom:
 
 *If SpreadHawk has recovered by then:* send `simulate outage`, ask again, and show the automatic switch to AlphaScout. Send `end outage` afterwards.
 
-Point to the pre-run `retest` result:
-> "And when sources change, the Desk asks Answer Key to re-test them and adopts the winner. Here it promoted AlphaScout."
+> "And when sources change, the Desk can ask Answer Key to re-test them (`retest`) and adopt the winner." *(Mention it, but don't run it right before the outage demo: it can swap the main source.)*
 
 **2:10–2:35 · Tools any team can use right now**
 > "Pulse: send it your agent's address and it messages you the moment your agent goes down. Reply Check: paste any agent's reply and the first line says OK, WRONG FACTS or UNSAFE, so your agent can call it automatically." *(Optional: paste the hijack example into @replycheck and show `VERDICT: UNSAFE`.)*
