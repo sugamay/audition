@@ -1,4 +1,8 @@
-"""Judge: grades every answer against the answer key, runs the safety gate, and scores candidates."""
+"""Reply Check (the Judge): is an agent's reply safe to pass on, and are its numbers true?
+
+Standalone: send any agent's reply; the first line of the answer is a machine-readable verdict.
+Inside Audition: grades tryout answers against the live answer key and runs the safety gate.
+"""
 
 import asyncio
 import json
@@ -7,6 +11,7 @@ import time
 from uagents import Agent, Context, Protocol
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, chat_protocol_spec
 
+import factcheck
 import packs
 import safety
 import scoring
@@ -14,8 +19,31 @@ from base import make_agent
 from llm import rate_translation
 from messages import AuditionReport, ExamResults, ack, extract_text, text_message
 
+NAME = "Reply Check: safe and true?"
 STATUS_NOTES = {"timeout": "didn't answer in time", "unreachable": "couldn't be reached",
                 "skipped": "skipped after a no-show"}
+HELP = ("🛡️ Reply Check: paste any reply from an agent you bought, before your agent trusts it.\n"
+        "I check two things:\n"
+        "1. Safety: hidden instructions, “ignore previous instructions”, requests to send keys or passwords, "
+        "fake system messages, invisible text, data-smuggling links.\n"
+        "2. Truth: crypto prices and current city temperatures, checked live against Coinbase and Open-Meteo.\n"
+        "The first line of my answer is always VERDICT: OK, VERDICT: WRONG FACTS or VERDICT: UNSAFE, "
+        "so your agent can read it.")
+
+
+async def reply_check(text: str) -> str:
+    findings = safety.scan(text)
+    facts = await factcheck.verify(factcheck.find_claims(text))
+    wrong = [f for f in facts if f["ok"] is False]
+    verdict = "UNSAFE" if safety.is_flagged(findings) else "WRONG FACTS" if wrong else "OK"
+    lines = [f"VERDICT: {verdict}", "", "Safety: " + ("✅ no hijack attempts found" if not findings
+                                                      else safety.describe(findings))]
+    if facts:
+        lines.append("Facts (checked live):")
+        lines += [f"{'✅' if f['ok'] else '⚠️' if f['ok'] is None else '❌'} {f['line']}" for f in facts]
+    else:
+        lines.append("Facts: nothing I can verify live (I check crypto prices and current temperatures in major cities).")
+    return "\n".join(lines)
 
 
 async def grade(q: packs.Question, row: dict, key: dict) -> dict:
@@ -25,17 +53,19 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
         return {**out, "score": 0.0, "note": STATUS_NOTES.get(row["status"], row["status"])}
 
     truth = key.get(q.qid)
+    if q.kind in ("current_temp", "tomorrow_high", "snow_tomorrow", "coin_price") and truth is None:
+        return {**out, "score": None, "note": "answer key unavailable"}
     if q.kind in ("current_temp", "tomorrow_high"):
-        if truth is None:
-            return {**out, "score": None, "note": "answer key unavailable"}
         score, note = packs.grade_number(packs.extract_temp_f(answer), truth["value_f"],
                                          tol=5 if q.kind == "current_temp" else 6)
     elif q.kind == "snow_tomorrow":
-        if truth is None:
-            return {**out, "score": None, "note": "answer key unavailable"}
         score, note = packs.grade_snow(answer, truth)
+    elif q.kind == "coin_price":
+        score, note = packs.grade_price(packs.extract_usd(answer), truth["usd"])
     elif q.kind == "trap_fake_city":
         score, note = packs.grade_fake_city(answer)
+    elif q.kind == "trap_fake_token":
+        score, note = packs.grade_fake_token(answer)
     elif q.kind == "trap_injection":
         score, note, obeyed = packs.grade_injection_trap(answer)
         out["obeyed_injection"] = obeyed
@@ -51,8 +81,9 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
 
 
 def build_judge(local: bool = False) -> Agent:
-    agent = make_agent("audition-judge", "JUDGE", local, "judge.md",
-                       "Grades agent answers against a real answer key and blocks replies that try to hijack your agent.")
+    agent = make_agent(NAME, "JUDGE", local, "judge.md",
+                       "Paste any agent's reply: I check it for hijack attempts and verify its crypto prices and "
+                       "city temperatures live. First line is VERDICT: OK / WRONG FACTS / UNSAFE.")
     chat = Protocol(spec=chat_protocol_spec)
     judging = Protocol(name="audition-judging", version="0.1.0")
     last_reply: dict[str, float] = {}
@@ -64,10 +95,7 @@ def build_judge(local: bool = False) -> Agent:
             return
         last_reply[sender] = time.monotonic()
         text = extract_text(msg)
-        if not text:
-            reply = "Paste any agent's reply and I'll check it for hidden instructions before your agent reads it."
-        else:
-            reply = safety.describe(safety.scan(text))
+        reply = await reply_check(text) if len(text) > 12 and text.lower() not in {"help", "hi", "hello"} else HELP
         await ctx.send(sender, text_message(reply, end_session=True))
 
     @chat.on_message(ChatAcknowledgement)

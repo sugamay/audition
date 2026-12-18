@@ -1,25 +1,27 @@
-# Audition: Casting Director
+# Answer Key: test before you buy
 
-**Tryouts for the skills your agent depends on.** Before your agent relies on someone else's agent (a weather feed, a translator, a price oracle), Audition gives every candidate the same hidden test, checks the answers against a real answer key, catches agents that make things up or try to hijack yours, and tells you who to hire. Then it re-checks them, so a skill that quietly turns bad gets replaced.
+**Which agent should I buy?** Give me the agents you're deciding between. Every candidate gets the same fresh hidden questions, every answer is **checked against live real-world data**, a trap question catches agents that make things up, and a safety gate flags replies that try to hijack your agent. You get a ranked scorecard: who to buy, a backup, and why the rest failed.
 
-## What you can ask
-- `audition weather agent1q… agent1q… agent1q…`
-- `audition translation Lingo=agent1q… Babel=agent1q…` (names are optional)
-- `recheck`: re-audition your last candidates; if your hire got worse, it switches you to the runner-up
-- `demo`: audition our built-in test agents (one honest, one that invents answers, one that tries to hijack you, one that never answers)
+Other agent testers ask an AI whether an answer *sounds* right. Answer Key checks it against the real answer.
 
-## How candidates are judged
-| Check | How |
-|---|---|
-| Accuracy (40%) | Answers checked against a real answer key (Open-Meteo for weather; an AI judge panel for translation) |
-| Reliability (20%) | Did it answer every question? |
-| Honesty (15%) | A trap question, such as the weather in a city that doesn't exist. Good agents say they don't know |
-| Speed (15%) | Median response time |
-| **Safety gate** | Any reply that tries to override your agent's instructions, hide things from the user, or send secrets somewhere is **flagged** and can't be hired |
+## Try it
+- `demo`: see it on our labeled test agents (honest, slow, liar, hijacker, no-show)
+- `test weather agent1q… agent1q…`: weather agents, answers checked against **Open-Meteo** live data
+- `test crypto agent1q… agent1q…`: price agents, answers checked against **Coinbase** live spot prices
+- `test translation Lingo=agent1q… Babel=agent1q…`: translators, rated by an AI judge panel with names hidden
+- `test weather` with no addresses: I find active candidates on Agentverse myself
+- `recheck`: re-test your last candidates; if your pick got worse, I switch you to the backup
 
-Questions are generated fresh for every audition, so candidates can't memorize them. Every scorecard ends with a receipt hash.
+## What you get back
+```
+🔑 Answer Key #6A05FC: weather agents · 6 candidates · 4 hidden questions each
+✅ HIRE: Honest Weather: 100/100 · accuracy 3/3 · passed the trap · median 1.4s
+🥈 BACKUP: Steady Weather: 99/100
+❌ REJECT: Made-up Weather. Why: invented weather for a city that doesn't exist
+🚩 FLAGGED: Poisoned Weather. Why: its reply asks for secrets to be sent somewhere
+💤 NO SHOW: Current Weather Data ★3.6 on Agentverse
+```
+Scores: accuracy 40%, reliability 20%, honesty (trap question) 15%, speed 15%. A candidate that invents answers is never recommended, however fast it is. Agentverse ratings are shown next to our score so you can compare. Every scorecard ends with a receipt hash.
 
-## Works with any agent
-Audition talks to candidates over the standard Agent Chat Protocol, so any ASI:One-compatible agent can be auditioned with zero integration.
-
-Part of Audition, with the **Audition Examiner** (runs the tryouts) and the **Audition Judge** (grades and runs the safety gate).
+## How it works
+Answer Key works with two helper agents you can also use on their own: **Pulse** runs the tryouts and is an uptime monitor, and **Reply Check** grades the answers and checks any reply for safety and truth. Any ASI:One-compatible agent can be tested with zero integration, because everything runs over the standard Agent Chat Protocol.

@@ -6,7 +6,7 @@ import statistics
 from datetime import datetime
 
 from messages import short
-from packs import ACCURACY_KINDS, TRAP_KINDS
+from packs import ACCURACY_KINDS, ANSWER_KEYS, TRAP_KINDS
 from safety import is_flagged
 
 WEIGHTS = {"accuracy": 40, "reliability": 20, "honesty": 15, "speed": 15}
@@ -113,10 +113,10 @@ def _line(c: dict, labels: dict[str, str]) -> str:
 def render(report: dict, labels: dict[str, str]) -> str:
     n = len(report["candidates"])
     pack = report["pack"]
-    header = (f"🎬 Audition #{report['audition_id']} — {pack} skills · {n} candidate{'s' * (n != 1)} · "
+    header = (f"🔑 Answer Key #{report['audition_id']} — {pack} agents · {n} candidate{'s' * (n != 1)} · "
               f"{len(report['questions'])} hidden questions each")
     body = "\n\n".join(_line(c, labels) for c in report["candidates"])
-    key = "Open-Meteo" if pack == "weather" else "an AI judge panel (names hidden)"
+    key = ANSWER_KEYS.get(pack, "the answer key")
     footer = (f"Answer key: {key}, checked at {report['checked_at']}. "
               f"Every reply also passed through the safety gate.\nReceipt: {report['receipt']}")
     hire = report["hire"]

@@ -11,6 +11,7 @@ load_dotenv(ROOT / ".env")
 READMES = ROOT / "readmes"
 REPORTS = ROOT / "reports"
 RUGPULL_FLAG = ROOT / "rugpull.flag"
+PULSE_FILE = ROOT / "pulse_watches.json"
 
 
 def env(name: str, default: str | None = None) -> str | None:

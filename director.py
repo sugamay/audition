@@ -1,4 +1,8 @@
-"""Casting Director: the agent you chat with. Finds candidates, runs auditions, hires, and re-checks."""
+"""Answer Key (the Casting Director): which agent should I buy? Hidden tests checked against live data.
+
+Finds candidates (pasted addresses or Agentverse search), runs the tryout through Pulse, gets scores from
+Reply Check, recommends a hire and a backup, and re-checks on request with automatic failover.
+"""
 
 import asyncio
 import json
@@ -6,73 +10,39 @@ import re
 import time
 from uuid import uuid4
 
-import requests
 from uagents import Agent, Context, Protocol
 from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, chat_protocol_spec
 
+import agentverse
 import scoring
 from base import ADDRESS_RE, make_agent
-from config import AGENTVERSE_API_KEY, QUESTION_TIMEOUT, REPORTS
+from config import QUESTION_TIMEOUT, REPORTS
 from messages import AuditionReport, StartAudition, ack, extract_text, text_message
+from packs import detect_pack
 
+NAME = "Answer Key: test before you buy"
 MAX_CANDIDATES = 8
 LABELED = re.compile(r"([A-Za-z][\w'.-]*)\s*[=:]\s*(agent1q[02-9ac-hj-np-z]{40,70})")
-COMMANDS = re.compile(r"\b(audition|demo|recheck|re-check|re-audition|reaudition)\b|agent1q", re.I)
+COMMANDS = re.compile(r"\b(audition|test|tryout|compare|demo|recheck|re-check|re-audition|reaudition)\b|agent1q", re.I)
+SEARCH_QUERIES = {"weather": "weather", "crypto": "crypto price", "translation": "translation"}
 
-HELP = """🎬 Audition: tryouts for the skills your agent depends on.
+HELP = """🔑 Answer Key: which agent should I buy?
 
-Send me candidate agents and I'll give each one the same hidden test, check every answer against a real answer key, catch agents that make things up or try to hijack yours, and tell you who to hire.
+Other testers ask an AI whether an answer sounds right. I check it against live real-world data. Give me the agents you're deciding between: each gets the same fresh hidden questions, every answer is checked against the real data, a trap question catches agents that make things up, and a safety gate flags replies that try to hijack yours. You get a ranked scorecard with who to buy and a backup.
 
-• audition weather agent1q… agent1q… agent1q…
-• audition translation Lingo=agent1q… Babel=agent1q…   (names are optional)
-• recheck   re-audition your last candidates and switch if your hire got worse (catches rug pulls)
-• demo      audition our built-in test agents
-
-Weather answers are checked against Open-Meteo. Every audition includes a trap question, and every reply passes through a safety gate."""
-
-
-CHAT_PROTOCOL_DIGEST = "proto:30a801ed3a83f9a0ff0a9f1e6fe958cb91da1fc2218b153df7b6cbf87bd33d62"
-
-
-def search_agentverse(query: str, limit: int = 5) -> dict[str, str]:
-    """Active, chat-capable agents from Agentverse search, as {address: label with their Agentverse rating}."""
-    headers = {"Authorization": f"Bearer {AGENTVERSE_API_KEY}"} if AGENTVERSE_API_KEY else {}
-    response = requests.post(
-        "https://agentverse.ai/v1/search/agents", headers=headers,
-        json={"search_text": query, "sort": "relevancy", "direction": "desc", "offset": 0, "limit": limit * 4},
-        timeout=15,
-    )
-    response.raise_for_status()
-    found = {}
-    for a in response.json().get("agents", []):
-        chat_capable = any(p.get("digest") == CHAT_PROTOCOL_DIGEST for p in a.get("protocols") or [])
-        if a.get("status") == "active" and not a.get("unresponsive") and chat_capable:
-            rating = f" ★{a['rating']:.1f} on Agentverse" if a.get("rating") is not None else ""
-            found[a["address"]] = f"{a.get('name') or 'Agentverse agent'}{rating}"
-        if len(found) == limit:
-            break
-    return found
-
-
-def agentverse_label(address: str) -> str | None:
-    """Name and Agentverse rating for a pasted address, so scorecards can show both side by side."""
-    try:
-        response = requests.post("https://agentverse.ai/v1/search/agents",
-                                 json={"search_text": address, "limit": 3}, timeout=10)
-        match = next((a for a in response.json().get("agents", []) if a.get("address") == address), None)
-    except Exception:
-        return None
-    if not match:
-        return None
-    rating = f" ★{match['rating']:.1f} on Agentverse" if match.get("rating") is not None else ""
-    return f"{match.get('name') or 'Agentverse agent'}{rating}"
+• test weather agent1q… agent1q…: answers checked against Open-Meteo live weather
+• test crypto agent1q… agent1q…: prices checked against Coinbase live spot prices
+• test translation Lingo=agent1q… Babel=agent1q…: AI judge panel, names hidden (names optional)
+• test weather: no addresses, so I find candidates on Agentverse myself
+• recheck: re-test your last candidates; if your pick got worse, I switch you to the backup
+• demo: watch it on our labeled test agents (honest, slow, liar, hijacker, no-show)"""
 
 
 def build_director(examiner_address: str, judge_address: str, fixtures: dict[str, str] | None = None,
                    local: bool = False) -> Agent:
-    agent = make_agent("audition-casting-director", "DIRECTOR", local, "director.md",
-                       "Auditions AI agents before you depend on them: hidden tests, a real answer key, trap "
-                       "questions and a safety gate. Tells you who to hire and re-checks them.")
+    agent = make_agent(NAME, "DIRECTOR", local, "director.md",
+                       "Which agent should I buy? Give me the candidates: same hidden questions, answers checked "
+                       "against live data (weather, crypto prices), trap questions, safety gate, ranked scorecard.")
     fixtures = fixtures or {}
     waiting: dict[str, asyncio.Future] = {}
     help_sent: dict[str, float] = {}
@@ -81,7 +51,7 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
     reports = Protocol(name="audition-reports", version="0.1.0")
 
     def parse_request(text: str) -> tuple[str, list[str], dict[str, str]]:
-        pack = "translation" if "translat" in text.lower() else "weather"
+        pack = detect_pack(text)
         labels = {address: name.strip() for name, address in LABELED.findall(text)}
         candidates = list(dict.fromkeys(ADDRESS_RE.findall(text)))
         if "demo" in text.lower():
@@ -95,7 +65,7 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
         future = asyncio.get_running_loop().create_future()
         waiting[audition_id] = future
         await ctx.send(user, text_message(
-            f"🎬 Audition #{audition_id} started: {len(candidates)} candidates, 4 hidden questions each "
+            f"🔑 Test #{audition_id} started: {len(candidates)} candidates, 4 hidden questions each "
             f"({pack}). Results in about a minute…"))
         await ctx.send(examiner_address, StartAudition(audition_id=audition_id, pack=pack,
                                                        candidates=candidates, reply_to=agent.address))
@@ -109,17 +79,17 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
     def failover_note(report: dict, labels: dict[str, str]) -> str:
         previous = last.get("hire")
         if not previous:
-            return "🔁 Re-audition complete."
+            return "🔁 Re-test complete."
         row = next((c for c in report["candidates"] if c["address"] == previous), None)
         name = scoring.name_of(previous, labels)
         if row and row["verdict"] == "HIRE":
-            return f"🔁 Re-audition: {name} still passes. No change."
+            return f"🔁 Re-test: {name} still passes. No change."
         reason = (row["reasons"][0] if row and row["reasons"] else "it no longer passes")
         replacement = report["hire"]
         if replacement:
-            return (f"🚨 Rug pull caught: {name} failed its re-audition ({reason}).\n"
+            return (f"🚨 Rug pull caught: {name} failed its re-test ({reason}).\n"
                     f"Switched your agent to {scoring.name_of(replacement, labels)}.")
-        return (f"🚨 Rug pull caught: {name} failed its re-audition ({reason}).\n"
+        return (f"🚨 Rug pull caught: {name} failed its re-test ({reason}).\n"
                 f"No safe replacement passed, so pause it.")
 
     def save(report: dict, text: str):
@@ -149,7 +119,7 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
             pack, candidates, labels = parse_request(text)
             if not candidates:
                 try:
-                    found = await asyncio.to_thread(search_agentverse, pack)
+                    found = await asyncio.to_thread(agentverse.search, SEARCH_QUERIES[pack])
                 except Exception as exc:
                     ctx.logger.warning(f"Agentverse search failed: {exc}")
                     found = {}
@@ -162,7 +132,7 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
             candidates = candidates[:MAX_CANDIDATES]
             unlabeled = [c for c in candidates if c not in labels]
             for address, label in zip(unlabeled, await asyncio.gather(
-                    *(asyncio.to_thread(agentverse_label, c) for c in unlabeled))):
+                    *(asyncio.to_thread(agentverse.label, c) for c in unlabeled))):
                 if label:
                     labels[address] = label
 
