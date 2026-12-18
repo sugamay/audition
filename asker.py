@@ -7,6 +7,7 @@ that never answer. Shared by Pulse (tryouts, health checks) and the Trusted Desk
 import asyncio
 import re
 import time
+from collections import defaultdict
 
 from uagents import Context
 from uagents_core.contrib.protocols.chat import ChatMessage
@@ -29,6 +30,7 @@ class Asker:
     def __init__(self):
         self.inboxes: dict[str, asyncio.Queue] = {}  # one question in flight per target
         self.tested: set[str] = set()  # never auto-reply to these: two agents answering each other loop forever
+        self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # replies can't say which question
 
     def busy(self, target: str) -> bool:
         return target in self.inboxes
@@ -43,7 +45,12 @@ class Asker:
 
     async def ask(self, ctx: Context, target: str, question: str, timeout: float = QUESTION_TIMEOUT,
                   until_end: bool = False) -> dict:
-        """until_end: keep collecting messages until one ends the session (our agents send "started…" first)."""
+        """until_end: keep collecting messages until one ends the session (our agents send "started…" first).
+        Questions to the same target wait their turn: chat replies don't say which question they answer."""
+        async with self.locks[target]:
+            return await self._ask(ctx, target, question, timeout, until_end)
+
+    async def _ask(self, ctx: Context, target: str, question: str, timeout: float, until_end: bool) -> dict:
         inbox: asyncio.Queue = asyncio.Queue()
         self.inboxes[target] = inbox
         self.tested.add(target)
@@ -92,5 +99,5 @@ class Asker:
             self.inboxes.pop(target, None)
         answer = "\n".join(texts).strip()
         if not answer:
-            return {"answer": "", "latency": None, "status": "timeout"}
-        return {"answer": answer, "latency": round(first_at - started, 2), "status": "answered"}
+            return {"answer": "", "messages": [], "latency": None, "status": "timeout"}
+        return {"answer": answer, "messages": texts, "latency": round(first_at - started, 2), "status": "answered"}

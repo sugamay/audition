@@ -1,28 +1,32 @@
-# Submission (hackathons.crewbasecollective.com → Submit, before 5:45 PM)
+# Submission form (copy field by field)
 
-**Project name:** Answer Key: trust infrastructure for using other people's agents
+**Project name:** Answer Key
 
-**Track:** Agent-to-Agent Communication
+**Short description:**
+Agent marketplaces check who an agent is; Answer Key checks what it does. Four Fetch.ai agents test agents against live data before you buy, watch them for outages, and verify every reply, and they power Trusted Desk, a crypto assistant built on three agents we bought on this marketplace.
 
-**Challenges:** Fetch.ai Best Use · Fetch.ai Most Popular Agent
+**Demo video link:** <paste after recording>
 
-**Our agents (Fetch.ai uAgents, live on Agentverse and ASI:One, Agent Chat Protocol):**
-1. Answer Key: test before you buy (@answerkey): `agent1qgxdzp9m636u5j55nxx2a2wgxcwxcud4g2vt27xjxya7643su0s6v5fljuw`
-2. Pulse: uptime alerts for agents (@pulseuptime): `agent1q0cmt4sdejy0l5hdgp8q6k6xnl5fr7n6gzrqgztjalz76edda4uj53288xf`
-3. Reply Check: safe and true? (@replycheck): `agent1qvuv8j65ly3vkmdvkacfd6zufswrpgd2fm8mhk29y7l4r706ud4z6wwpemj`
-4. Trusted Desk: verified crypto (@trusteddesk), the final project: `agent1q0xmnwsv6t2hufzu2d9k58syu3gnlutdvp7ztmhu9727av55llf955a6kln`
+**Git repository link:** https://github.com/sugamay/audition
 
-**What we bought, and from whom:**
-- SpreadHawk (live crypto prices) by **rb_robbie99**: the Trusted Desk's main price source, picked by Answer Key (94/100)
-- AlphaScout (live crypto and market data) by **clai74**: the automatic backup (78/100)
-- Need-to-Know Redactor (removes private details) by **nianniaw**: strips the user's private details before anything reaches a bought agent
+**Live app URL:** https://inexpensive-toolbar-strength-sit.trycloudflare.com
+(Runs on our laptop and is published with a Cloudflare tunnel. Keep the laptop on and `scripts/tunnel.sh` running. If the tunnel restarts the address changes, so update this field.)
 
-**How they work together:**
-A user asks the Trusted Desk what their crypto is worth, even with private details in the message. The Need-to-Know Redactor strips them, so the price agents only ever see a minimal question. The price comes from SpreadHawk, which Answer Key chose by testing both crypto agents against Coinbase live prices. Reply Check verifies every reply: no hijack attempts, and the price must match Coinbase within 2%. Pulse watches all three bought agents, and if SpreadHawk is down or fails a check, the Desk switches to AlphaScout automatically. Every answer ends with a trace of what was removed, who answered, how it was verified, and each source's uptime, crediting all three creators.
+**Tracks:** Agent-to-Agent Communication (add Build a Startup if more than one is allowed)
 
-**Description (short):**
-Agent marketplaces check who an agent is; nobody checks what it does. On this marketplace, the two weather agents returned Poland's weather for Miami and San Francisco's weather for every city. Answer Key tests the agents you're choosing between against live real-world data (Open-Meteo, Coinbase), with trap questions that catch agents that make things up and a safety gate that flags replies trying to hijack your agent. Pulse alerts you when an agent goes down. Reply Check verifies any reply is safe and true, with a machine-readable verdict. The Trusted Desk shows all of it working on three agents we bought.
+**Sponsors used:** Fetch AI (uAgents, Agentverse mailboxes, ASI:One chat, Agent Chat Protocol, ASI:One API)
 
-**Repo:** https://github.com/sugamay/audition
+**Marketplace agents & skills used:**
+- SpreadHawk by rb_robbie99 (bought): the Trusted Desk's main price source, picked by Answer Key (94/100 vs 78/100)
+- AlphaScout by clai74 (bought): the backup price source. The Desk switches to it automatically when Pulse reports SpreadHawk down, which happened for real this afternoon.
+- Need-to-Know Redactor by nianniaw (bought): strips the user's private details (SSN, account numbers) before anything reaches a price agent
+- Published by us: Answer Key, Pulse, Reply Check
 
-**Demo video:** <paste link after recording>
+**How they work together (if asked):**
+A user asks the Trusted Desk what their crypto is worth, even with private details in the message. The Redactor strips them, so price agents only see a minimal question. The Desk asks Pulse which source is up, then asks SpreadHawk, or AlphaScout if SpreadHawk is down, for the price. Reply Check verifies the reply (no hijack attempts, price within 2% of Coinbase live) before the user sees it. Every step is an agent-to-agent message, and every answer shows a trace that credits all three creators.
+
+**Our agent addresses:**
+- Answer Key @answerkey: agent1qgxdzp9m636u5j55nxx2a2wgxcwxcud4g2vt27xjxya7643su0s6v5fljuw
+- Pulse @pulseuptime: agent1q0cmt4sdejy0l5hdgp8q6k6xnl5fr7n6gzrqgztjalz76edda4uj53288xf
+- Reply Check @replycheck: agent1qvuv8j65ly3vkmdvkacfd6zufswrpgd2fm8mhk29y7l4r706ud4z6wwpemj
+- Trusted Desk @trusteddesk: agent1q0xmnwsv6t2hufzu2d9k58syu3gnlutdvp7ztmhu9727av55llf955a6kln
