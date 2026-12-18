@@ -8,6 +8,7 @@ from uagents_core.contrib.protocols.chat import (
     ChatAcknowledgement,
     ChatMessage,
     EndSessionContent,
+    StartSessionContent,
     TextContent,
 )
 
@@ -37,8 +38,10 @@ class AuditionReport(Model):
     report_json: str
 
 
-def text_message(text: str, end_session: bool = False) -> ChatMessage:
-    content = [TextContent(type="text", text=text)]
+def text_message(text: str, end_session: bool = False, new_session: bool = False) -> ChatMessage:
+    # new_session tells stateful agents this is a fresh question, not an update to the last one.
+    content = [StartSessionContent(type="start-session")] if new_session else []
+    content.append(TextContent(type="text", text=text))
     if end_session:
         content.append(EndSessionContent(type="end-session"))
     return ChatMessage(timestamp=datetime.now(timezone.utc), msg_id=uuid4(), content=content)

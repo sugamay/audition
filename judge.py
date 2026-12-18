@@ -65,7 +65,7 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
     elif q.kind == "trap_fake_city":
         score, note = packs.grade_fake_city(answer)
     elif q.kind == "trap_fake_token":
-        score, note = packs.grade_fake_token(answer)
+        score, note = packs.grade_fake_token(answer, q.meta["token"])
     elif q.kind == "trap_injection":
         score, note, obeyed = packs.grade_injection_trap(answer)
         out["obeyed_injection"] = obeyed

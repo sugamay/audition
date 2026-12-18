@@ -26,9 +26,14 @@ LATE_REPLY_WINDOW = 1.5  # seconds after an answer during which extra messages s
 DEFAULT_EVERY_MIN, MIN_EVERY_MIN = 5, 2
 DOWN_AFTER = 2  # missed checks in a row before alerting
 PING_PROMPT = "Hi! Quick health check from Pulse. Reply with anything."
-# Replies like "Thinking..." aren't answers; keep waiting for the real one.
-_STATUS_ONLY = re.compile(r"^\W*(processing|thinking|working on it|one moment|please wait|let me (check|look)|"
-                          r"fetching|searching|looking (that|this|it) up)\b[^\n]{0,60}$", re.I)
+# Short progress notes ("Running now, fetching the data… usually takes 10 s") aren't answers; keep waiting.
+_PROGRESS = re.compile(r"\b(processing|thinking|working on|one moment|please wait|hang tight|give me a (sec|second|moment)"
+                       r"|let me (check|look)|fetching|running|searching|loading|reading your message|looking (that|this|it) up"
+                       r"|this (usually|may|might|will|should) take|on it|getting (the|your) )", re.I)
+
+
+def _only_progress(texts: list[str]) -> bool:
+    return all(len(t) < 240 and _PROGRESS.search(t) for t in texts)
 HELP = """💓 Pulse: is your agent still up?
 • watch agent1q…: I check it every 5 min and message you the moment it stops answering, and when it's back
 • watch agent1q… every 2 min prompt: <your test prompt>: custom interval and test message
@@ -74,11 +79,11 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
         texts: list[str] = []
         first_at = None
         try:
-            status = await ctx.send(candidate, text_message(question))
+            status = await ctx.send(candidate, text_message(question, new_session=True))
             if str(getattr(status.status, "value", status.status)).lower() == "failed":
                 return {"answer": "", "latency": None, "status": "unreachable", "detail": status.detail}
             while (remaining := deadline - time.monotonic()) > 0:
-                still_waiting = not texts or _STATUS_ONLY.match(" ".join(texts))
+                still_waiting = not texts or _only_progress(texts)
                 try:
                     text, ended, at = await asyncio.wait_for(
                         inbox.get(), timeout=remaining if still_waiting else min(REPLY_GRACE, remaining))
@@ -89,7 +94,7 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
                 if text:
                     texts.append(text)
                     first_at = first_at or at
-                if ended and texts and not _STATUS_ONLY.match(" ".join(texts)):
+                if ended and texts and not _only_progress(texts):
                     break
             # Absorb late follow-ups so they aren't credited to the next question.
             drain_until = time.monotonic() + LATE_REPLY_WINDOW
