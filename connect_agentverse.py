@@ -1,4 +1,4 @@
-"""Links the three Audition agents to Agentverse mailboxes using AGENTVERSE_API_KEY from .env.
+"""Links the Audition agents to Agentverse mailboxes using AGENTVERSE_API_KEY from .env.
 
 Run this while run.py is running. It does the same thing as clicking Connect → Mailbox in each
 agent's inspector page.
@@ -9,7 +9,7 @@ from uagents.crypto import Identity
 
 from config import AGENTVERSE_API_KEY, PORT, seed
 
-ROLES = {"DIRECTOR": "Casting Director", "EXAMINER": "Examiner", "JUDGE": "Judge"}
+ROLES = {"DIRECTOR": "Answer Key", "EXAMINER": "Pulse", "JUDGE": "Reply Check", "DESK": "Trusted Desk"}
 
 
 def main():

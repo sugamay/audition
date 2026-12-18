@@ -75,7 +75,7 @@ def main():
     async def on_reply(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ChatAcknowledgement(timestamp=msg.timestamp, acknowledged_msg_id=msg.msg_id))
         print(f"\n<<< {sender[:16]}… after {elapsed()}\n{extract_text(msg)}")
-        if ends_session(msg) or "--to" in ARGS:
+        if ends_session(msg):
             asyncio.get_running_loop().create_task(finish_async(0))
 
     @chat.on_message(ChatAcknowledgement)
@@ -83,7 +83,7 @@ def main():
         print(f"(ack from {sender[:16]}… after {elapsed()})")
 
     checker.include(chat)
-    threading.Timer(90 if "--to" in ARGS else 300, lambda: (print("\nTIMEOUT"), finish(1))).start()
+    threading.Timer(150 if "--to" in ARGS else 300, lambda: (print("\nTIMEOUT"), finish(1))).start()
     checker.run()
 
 

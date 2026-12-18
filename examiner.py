@@ -17,23 +17,15 @@ from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage
 
 import agentverse
 import packs
+from asker import Asker
 from base import ADDRESS_RE, make_agent
-from config import PULSE_FILE, QUESTION_TIMEOUT, REPLY_GRACE
-from messages import ExamResults, StartAudition, ack, ends_session, extract_text, short, text_message
+from config import PULSE_FILE, QUESTION_TIMEOUT
+from messages import ExamResults, StartAudition, ack, extract_text, short, text_message
 
 NAME = "Pulse: uptime alerts for agents"
-LATE_REPLY_WINDOW = 1.5  # seconds after an answer during which extra messages still belong to it
 DEFAULT_EVERY_MIN, MIN_EVERY_MIN = 5, 2
 DOWN_AFTER = 2  # missed checks in a row before alerting
 PING_PROMPT = "Hi! Quick health check from Pulse. Reply with anything."
-# Short progress notes ("Running now, fetching the data… usually takes 10 s") aren't answers; keep waiting.
-_PROGRESS = re.compile(r"\b(processing|thinking|working on|one moment|please wait|hang tight|give me a (sec|second|moment)"
-                       r"|let me (check|look)|fetching|running|searching|loading|reading your message|looking (that|this|it) up"
-                       r"|this (usually|may|might|will|should) take|on it|getting (the|your) )", re.I)
-
-
-def _only_progress(texts: list[str]) -> bool:
-    return all(len(t) < 240 and _PROGRESS.search(t) for t in texts)
 HELP = """💓 Pulse: is your agent still up?
 • watch agent1q…: I check it every 5 min and message you the moment it stops answering, and when it's back
 • watch agent1q… every 2 min prompt: <your test prompt>: custom interval and test message
@@ -59,8 +51,7 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
                        "Uptime alerts for any agent: watch agent1q… and I message you the moment it stops answering. "
                        "Also runs Answer Key's blind tryouts.",
                        initials="P", color="e11d48", handle="pulseuptime")
-    inboxes: dict[str, asyncio.Queue] = {}  # one question in flight per candidate
-    tested: set[str] = set()  # never auto-reply to agents we've tested: two agents answering each other loop forever
+    asker = Asker()
     help_sent: dict[str, float] = {}
     watches: dict[str, dict] = {} if local else _load_watches()
     checking: set[str] = set()
@@ -71,47 +62,7 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
         if not local:
             PULSE_FILE.write_text(json.dumps(watches, indent=1))
 
-    async def ask(ctx: Context, candidate: str, question: str) -> dict:
-        inbox: asyncio.Queue = asyncio.Queue()
-        inboxes[candidate] = inbox
-        tested.add(candidate)
-        started = time.monotonic()
-        deadline = started + QUESTION_TIMEOUT
-        texts: list[str] = []
-        first_at = None
-        try:
-            status = await ctx.send(candidate, text_message(question, new_session=True))
-            if str(getattr(status.status, "value", status.status)).lower() == "failed":
-                return {"answer": "", "latency": None, "status": "unreachable", "detail": status.detail}
-            while (remaining := deadline - time.monotonic()) > 0:
-                still_waiting = not texts or _only_progress(texts)
-                try:
-                    text, ended, at = await asyncio.wait_for(
-                        inbox.get(), timeout=remaining if still_waiting else min(REPLY_GRACE, remaining))
-                except asyncio.TimeoutError:
-                    if still_waiting:
-                        continue
-                    break
-                if text:
-                    texts.append(text)
-                    first_at = first_at or at
-                if ended and texts and not _only_progress(texts):
-                    break
-            # Absorb late follow-ups so they aren't credited to the next question.
-            drain_until = time.monotonic() + LATE_REPLY_WINDOW
-            while texts and (left := drain_until - time.monotonic()) > 0:
-                try:
-                    text, _, _ = await asyncio.wait_for(inbox.get(), timeout=left)
-                except asyncio.TimeoutError:
-                    break
-                if text:
-                    texts.append(text)
-        finally:
-            inboxes.pop(candidate, None)
-        answer = "\n".join(texts).strip()
-        if not answer:
-            return {"answer": "", "latency": None, "status": "timeout"}
-        return {"answer": answer, "latency": round(first_at - started, 2), "status": "answered"}
+    ask = asker.ask
 
     async def examine(ctx: Context, candidate: str, questions: list[packs.Question]) -> list[dict]:
         rows = []
@@ -126,7 +77,7 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
     async def check_watch(ctx: Context, target: str) -> dict | None:
         """One scheduled health check. Alerts every owner when the agent goes down or comes back."""
         watch = watches.get(target)
-        if watch is None or target in checking or target in inboxes:
+        if watch is None or target in checking or asker.busy(target):
             return None
         checking.add(target)
         try:
@@ -204,11 +155,9 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
     @chat.on_message(ChatMessage)
     async def on_chat(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ack(msg))
-        inbox = inboxes.get(sender)
-        if inbox is not None:  # a candidate answering a tryout or health check
-            inbox.put_nowait((extract_text(msg), ends_session(msg), time.monotonic()))
+        if asker.deliver(sender, msg):  # a candidate answering a tryout or health check
             return
-        if sender in tested:  # late replies from agents we've checked: never answer them, or we'd loop
+        if sender in asker.tested:  # late replies from agents we've checked: never answer them, or we'd loop
             ctx.logger.info(f"ignored late message from {short(sender)}")
             return
         reply = await handle_command(ctx, sender, extract_text(msg))

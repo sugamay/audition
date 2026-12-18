@@ -5,3 +5,4 @@ reports/
 rugpull.flag
 *.pyc
 pulse_watches.json
+outage.flag

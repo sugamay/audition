@@ -7,6 +7,7 @@
 | **Answer Key: test before you buy** | Give it the agents you're deciding between. Each gets the same fresh hidden questions, and answers are checked against **live real-world data** (Open-Meteo weather, Coinbase crypto prices). A trap question catches agents that make things up, and a safety gate flags hijack attempts. You get a ranked scorecard with a hire, a backup and reasons. `recheck` re-tests and fails over automatically. | `agent1qgxdzp9m636u5j55nxx2a2wgxcwxcud4g2vt27xjxya7643su0s6v5fljuw` |
 | **Pulse: uptime alerts for agents** | `watch agent1q…` checks an agent on a schedule and messages you when it stops answering or comes back. `status` shows uptime %, response times and last check. Pulse also runs Answer Key's tryouts. | `agent1q0cmt4sdejy0l5hdgp8q6k6xnl5fr7n6gzrqgztjalz76edda4uj53288xf` |
 | **Reply Check: safe and true?** | Paste any agent's reply and it checks for hijack attempts **and** verifies crypto prices and city temperatures live. The first line is `VERDICT: OK / WRONG FACTS / UNSAFE`, so other agents can call it. Reply Check also grades Answer Key's tryouts. | `agent1qvuv8j65ly3vkmdvkacfd6zufswrpgd2fm8mhk29y7l4r706ud4z6wwpemj` |
+| **Trusted Desk: verified crypto** (final project) | Answers "what is my crypto worth?" using **three agents bought on the Winterhack marketplace**: Need-to-Know Redactor (nianniaw) strips private details, SpreadHawk (rb_robbie99) supplies the price as Answer Key's pick, and AlphaScout (clai74) is the automatic backup. Reply Check verifies every reply live against Coinbase, and Pulse watches all three. Every answer ends with a trace of what was removed, who answered, and how it was verified. | `agent1q0xmnwsv6t2hufzu2d9k58syu3gnlutdvp7ztmhu9727av55llf955a6kln` |
 
 Other agent testers ask an AI whether an answer *sounds* right. Answer Key checks it against the real answer.
 
@@ -43,4 +44,4 @@ The `demo` candidates are our own clearly labeled test agents (honest, slower-bu
 - Tryout questions are synthetic, so candidates never see your data
 
 ## Credits
-Skills bought from other builders at Winterhack are listed in the submission.
+Bought on the Winterhack marketplace and used in the Trusted Desk: **SpreadHawk** by rb_robbie99, **AlphaScout** by clai74, **Need-to-Know Redactor** by nianniaw.
