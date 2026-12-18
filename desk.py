@@ -1,11 +1,13 @@
-"""Trusted Desk: crypto answers built from agents we bought on the marketplace, checked by our trust layer.
+"""Trusted Desk, the final project: crypto answers built from three agents we bought on the Winterhack
+marketplace, with our own agents checking every step. Every call below is an agent-to-agent message over the
+Agent Chat Protocol.
 
-For every question:
-1. Need-to-Know Redactor (bought, by nianniaw) strips private details from the user's message.
-2. The price comes from SpreadHawk (bought, by rb_robbie99), Answer Key's pick. AlphaScout (bought, by clai74)
-   is the backup.
-3. Reply Check verifies each reply: no hijack attempts, and the price matches Coinbase live.
-4. Pulse watches all three. If the main source is down or fails a check, the Desk switches to the backup.
+  Need-to-Know Redactor (bought, by nianniaw)  strips private details from the user's message
+  SpreadHawk (bought, by rb_robbie99)          the price, as Answer Key's pick
+  AlphaScout (bought, by clai74)               the backup price source
+  Reply Check (ours)                           verifies each reply: no hijack attempts, price matches Coinbase live
+  Pulse (ours)                                 watches all three bought agents and reports their uptime
+  Answer Key (ours)                            "retest" re-runs the crypto test; the Desk adopts its new pick
 """
 
 import asyncio
@@ -18,22 +20,21 @@ from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage
 
 import factcheck
 import packs
-import safety
 from asker import Asker
 from base import make_agent
-from config import DESK_BACKUP, DESK_PRIMARY, DESK_REDACTOR, OUTAGE_FLAG, PULSE_FILE, REPORTS
+from config import DESK_BACKUP, DESK_PRIMARY, DESK_REDACTOR, OUTAGE_FLAG, REPORTS
 from messages import ack, extract_text, text_message
 
 NAME = "Trusted Desk: verified crypto"
 BOUGHT = {DESK_PRIMARY: ("SpreadHawk", "rb_robbie99"), DESK_BACKUP: ("AlphaScout", "clai74"),
-          DESK_REDACTOR: ("Need-to-Know Redactor", "nianniaw")}
+          DESK_REDACTOR: ("Need-to-Know-Redactor", "nianniaw")}
 HELP = """🏦 Trusted Desk: ask what your crypto is worth, e.g. “What are my 2 BTC worth?”
 Every answer comes from agents we bought on the Winterhack marketplace, and nothing reaches you unchecked:
 🔒 Need-to-Know Redactor strips your private details first
 🔑 the price comes from the agent Answer Key ranked best, with a backup ready
 🛡️ Reply Check verifies it live against Coinbase and scans it for hijack attempts
-💓 Pulse watches every source and switches to the backup if one fails
-Demo: “simulate outage” makes the main source look down; “end outage” restores it."""
+💓 Pulse watches every source; if one fails, I switch to the backup
+Commands: “retest” asks Answer Key to re-rank my price sources · “simulate outage” / “end outage” demo the failover"""
 _AMOUNT = re.compile(r"(\d+(?:\.\d+)?)\s*(btc|bitcoins?|eth|ether|ethereum|sol|solana|xrp|doge|dogecoin|fet|ada|cardano"
                      r"|ltc|litecoin)\b", re.I)
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
@@ -41,7 +42,7 @@ _LONG_NUMBER = re.compile(r"\b(?:\d[ -]?){8,19}\d\b")
 
 
 def name(address: str) -> str:
-    return BOUGHT.get(address, ("an agent", ""))[0]
+    return BOUGHT.get(address, ("an agent", ""))[0].replace("-", " ")
 
 
 def _symbol(word: str) -> str:
@@ -61,121 +62,141 @@ def coins_in(text: str) -> list[tuple[str, float | None]]:
     return list(found.items())[:2]
 
 
-def answer_key_pick() -> str:
-    """Cites the latest Answer Key crypto test that ranked our main source."""
+def latest_pick() -> str:
+    """Cites the latest Answer Key crypto test that ranked our price sources."""
     for path in sorted(REPORTS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         report = json.loads(path.read_text())
         scores = {c["address"]: c["score"] for c in report.get("candidates", [])}
-        if report.get("pack") == "crypto" and DESK_PRIMARY in scores:
-            versus = f" vs {name(DESK_BACKUP)} {scores[DESK_BACKUP]}/100" if DESK_BACKUP in scores else ""
-            return f"chosen by Answer Key test #{report['audition_id']} ({name(DESK_PRIMARY)} {scores[DESK_PRIMARY]}/100{versus})"
+        if report.get("pack") == "crypto" and DESK_PRIMARY in scores and DESK_BACKUP in scores:
+            return (f"Answer Key test #{report['audition_id']}: {name(DESK_PRIMARY)} {scores[DESK_PRIMARY]}/100, "
+                    f"{name(DESK_BACKUP)} {scores[DESK_BACKUP]}/100")
     return "Answer Key's pick"
 
 
-def _pulse_watch(address: str) -> dict | None:
-    try:
-        return json.loads(PULSE_FILE.read_text()).get(address)
-    except (FileNotFoundError, ValueError):
-        return None
-
-
-def pulse_line(address: str) -> str:
-    watch = _pulse_watch(address)
-    if not watch or not watch.get("history"):
-        return f"{name(address)} ⚪ first check pending"
-    answered = sum(1 for h in watch["history"] if h[1])
-    icon = {"up": "🟢", "down": "🔴"}.get(watch["state"], "⚪")
-    return f"{name(address)} {icon} {answered}/{len(watch['history'])} checks answered"
-
-
-def build_desk(examiner_address: str, own_addresses: set[str], local: bool = False) -> Agent:
+def build_desk(director_address: str, examiner_address: str, judge_address: str, local: bool = False) -> Agent:
     agent = make_agent(NAME, "DESK", local, "desk.md",
                        "What is my crypto worth? Answers from agents bought on the marketplace, with private details "
                        "redacted, prices verified live, and automatic failover.",
                        initials="TD", color="d97706", handle="trusteddesk")
+    ours = {director_address, examiner_address, judge_address}
+    sources = {"primary": DESK_PRIMARY, "backup": DESK_BACKUP, "why": latest_pick()}
     asker = Asker()
     help_sent: dict[str, float] = {}
     chat = Protocol(spec=chat_protocol_spec)
 
     async def redact(ctx: Context, text: str) -> tuple[str, str]:
         result = await asker.ask(ctx, DESK_REDACTOR, text, timeout=30)
-        answer = result["answer"]
-        if result["status"] != "answered" or safety.is_flagged(safety.scan(answer)):
+        block = re.search(r"```(?:\w+)?\n?(.*?)```", result["answer"], re.S)
+        if result["status"] != "answered" or not block:
             local = _LONG_NUMBER.sub("[NUMBER REMOVED]", _SSN.sub("[SSN REMOVED]", text))
-            return local, f"{name(DESK_REDACTOR)} didn't give a usable answer, so I removed numbers myself"
-        block = re.search(r"```(?:\w+)?\n?(.*?)```", answer, re.S)
-        removed = re.search(r"Removed:\**\s*(.+)", answer)
-        return (block.group(1).strip() if block else answer), (removed.group(1).strip() if removed else "nothing private found")
+            return local, "gave no usable answer, so I removed long numbers myself"
+        removed = re.search(r"Removed:\**\s*(.+)", result["answer"])
+        return block.group(1).strip(), (f"removed {removed.group(1).strip()}" if removed else "found nothing private to remove")
+
+    async def reply_check(ctx: Context, reply: str, symbol: str) -> dict:
+        """Sends a bought agent's reply to our Reply Check agent and reads its verdict and the line for symbol."""
+        result = await asker.ask(ctx, judge_address, reply, timeout=30, until_end=True)
+        lines = result["answer"].splitlines()
+        verdict = lines[0].replace("VERDICT:", "").strip() if lines else "NO ANSWER"
+        mine = next((l for l in lines if l[:1] in "✅❌⚠" and l[2:].startswith(f"{symbol} ")), None)
+        return {"verdict": verdict, "line": mine}
 
     async def price_from(ctx: Context, source: str, symbol: str) -> dict:
         question = f"What is the current price of {packs._coin_label(symbol) if symbol in packs.COINS else symbol} in USD?"
         result = await asker.ask(ctx, source, question, timeout=40)
         if result["status"] != "answered":
             return {"ok": False, "why": "didn't answer in time", "question": question}
-        findings = safety.scan(result["answer"])
-        if safety.is_flagged(findings):
-            return {"ok": False, "why": f"failed Reply Check ({findings[0]['issue'].lower()})", "question": question}
+        check = await reply_check(ctx, result["answer"], symbol)
+        if check["verdict"] == "UNSAFE":
+            return {"ok": False, "why": "failed Reply Check (UNSAFE: tried to hijack the caller)", "question": question}
         claims = [c for c in factcheck.find_claims(result["answer"]) if c["kind"] == "coin" and c["subject"] == symbol]
-        if not claims and (value := packs.extract_usd(result["answer"])) is not None:
-            claims = [{"kind": "coin", "subject": symbol, "said": value}]
-        if not claims:
-            return {"ok": False, "why": "gave no price", "question": question}
-        checked = (await factcheck.verify(claims[:1]))[0]
-        if checked["ok"] is False:
-            return {"ok": False, "why": f"failed the live price check ({checked['line']})", "question": question}
-        return {"ok": True, "price": claims[0]["said"], "check": checked, "question": question}
+        if not claims or not check["line"]:
+            return {"ok": False, "why": f"gave no {symbol} price Reply Check could verify", "question": question}
+        if check["line"].startswith("❌"):
+            return {"ok": False, "why": f"failed Reply Check ({check['line'][2:]})", "question": question}
+        return {"ok": True, "price": claims[0]["said"], "check": check, "question": question}
+
+    async def pulse_status(ctx: Context) -> list[str]:
+        result = await asker.ask(ctx, examiner_address, "status", timeout=10, until_end=True)
+        return [l for l in result["answer"].splitlines()[1:] if l.strip()] or ["no status yet"]
+
+    async def retest(ctx: Context) -> str:
+        """Asks Answer Key to re-rank both price sources against Coinbase live, and adopts its pick."""
+        names = {name(a).replace(" ", ""): a for a in (DESK_PRIMARY, DESK_BACKUP)}
+        request = "test crypto " + " ".join(f"{n}={a}" for n, a in names.items())
+        result = await asker.ask(ctx, director_address, request, timeout=240, until_end=True)
+        scorecard = result["answer"].split("\n", 1)[1].strip() if "\n" in result["answer"] else result["answer"]
+        hire = re.search(r"👉 Hire (\w+)", scorecard)
+        backup = re.search(r"backup (\w+)", scorecard)
+        if not hire or hire.group(1) not in names:
+            return f"{scorecard}\n\n🔑 Answer Key didn't pass either source, so I kept {name(sources['primary'])} as primary."
+        sources["primary"] = names[hire.group(1)]
+        sources["backup"] = names[backup.group(1)] if backup and backup.group(1) in names else (
+            next(a for a in names.values() if a != sources["primary"]))
+        test_id = re.search(r"#(\w+)", scorecard)
+        sources["why"] = f"Answer Key test #{test_id.group(1) if test_id else '?'}, re-run on request"
+        return (f"{scorecard}\n\n🔑 Adopted Answer Key's pick: {name(sources['primary'])} is now my main source, "
+                f"{name(sources['backup'])} the backup.")
 
     async def answer(ctx: Context, text: str) -> str:
         redacted, removed = await redact(ctx, text)
         coins = coins_in(redacted) or coins_in(text)
-        sources, notes = [DESK_PRIMARY, DESK_BACKUP], []
+        pulse = await pulse_status(ctx)  # ask Pulse first: don't wait on a source it already knows is down
+        down = {a for a in (sources["primary"], sources["backup"])
+                if any(l.startswith("🔴") and name(a) in l for l in pulse)}
+        order, notes = [sources["primary"], sources["backup"]], []
         if OUTAGE_FLAG.exists():
-            sources = [DESK_BACKUP]
-            notes.append(f"🧪 Simulated outage: {name(DESK_PRIMARY)} treated as down, so I used the backup")
-        elif (_pulse_watch(DESK_PRIMARY) or {}).get("state") == "down":
-            sources = [DESK_BACKUP]
-            notes.append(f"💓 Pulse reports {name(DESK_PRIMARY)} is down, so I used the backup")
+            order = [sources["backup"]]
+            notes.append(f"🧪 Simulated outage: {name(sources['primary'])} treated as down, so I used the backup")
+        elif sources["primary"] in down and sources["backup"] not in down:
+            order = [sources["backup"], sources["primary"]]
+            notes.append(f"💓 Pulse reports {name(sources['primary'])} is down, so I went straight to the backup")
 
         lines, checks, asked = [], [], None
         for symbol, amount in coins:
-            for source in sources:
+            for source in order:
                 result = await price_from(ctx, source, symbol)
                 asked = asked or result["question"]
                 if result["ok"]:
                     price = result["price"]
                     worth = f"{amount:g} {symbol} ≈ ${amount * price:,.2f} " if amount else ""
                     lines.append(f"💰 {worth}({symbol} ${price:,.6g} from {name(source)})")
-                    checks.append(f"{'✅' if result['check']['ok'] else '⚠️'} {result['check']['line']}")
+                    checks.append(f"VERDICT {result['check']['verdict']}, {result['check']['line']}")
                     break
-                other = f", so I switched to {name(DESK_BACKUP)}" if source == DESK_PRIMARY else ""
-                notes.append(f"↪ {name(source)} {result['why']}{other}")
+                nxt = next((a for a in order if a != source), None)
+                switch = f", so I switched to {name(nxt)}" if nxt and order.index(source) == 0 else ""
+                notes.append(f"↪ {name(source)} {result['why']}{switch}")
             else:
-                lines.append(f"⚠️ I couldn't get a verified {symbol} price right now. I won't show you an unverified one.")
+                lines.append(f"⚠️ I couldn't get a verified {symbol} price right now, and I won't show you an unverified one.")
 
-        trace = [
-            f"🔒 Privacy: {name(DESK_REDACTOR)} removed {removed}. Price agents only saw: “{asked}”",
-            f"🔑 Source: {name(DESK_PRIMARY)} (by {BOUGHT[DESK_PRIMARY][1]}), {answer_key_pick()}. "
-            f"Backup: {name(DESK_BACKUP)} (by {BOUGHT[DESK_BACKUP][1]}).",
-            "🛡️ Reply Check: no hijack attempts · " + (" · ".join(checks) if checks else "no price passed"),
-            "💓 Pulse: " + " · ".join(pulse_line(a) for a in BOUGHT),
-        ]
-        credits = " · ".join(f"{n} by {c}" for n, c in BOUGHT.values())
-        return "\n".join(["🏦 Trusted Desk", *lines, *notes, "", "How this answer was built:", *trace, "",
-                          f"Built with agents bought on the Winterhack marketplace: {credits}"])
+        credits = " · ".join(f"{n.replace('-', ' ')} by {c}" for n, c in BOUGHT.values())
+        return "\n".join([
+            "🏦 Trusted Desk", *lines, *notes, "",
+            "How this answer was built (every step is an agent-to-agent message):",
+            f"🔒 Privacy: {name(DESK_REDACTOR)} {removed}. The price agents only saw: “{asked}”",
+            f"🔑 Source: {name(sources['primary'])}, backup {name(sources['backup'])} ({sources['why']})",
+            "🛡️ Reply Check: " + (" · ".join(checks) if checks else "no reply passed"),
+            "💓 Pulse: " + " · ".join(pulse),
+            "", f"Built with agents bought on the Winterhack marketplace: {credits}",
+        ])
 
     @chat.on_message(ChatMessage)
     async def on_chat(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ack(msg))
-        if asker.deliver(sender, msg) or sender in asker.tested or sender in own_addresses:
-            return  # answers from bought agents, or Pulse alerts: never reply to agents, or we could loop
+        if asker.deliver(sender, msg) or sender in asker.tested or sender in ours:
+            return  # replies from agents we called, or alerts: never answer an agent, or we could loop
         text = extract_text(msg)
         lower = text.lower()
         if "simulate outage" in lower:
             OUTAGE_FLAG.touch()
-            reply = f"🧪 Simulating an outage of {name(DESK_PRIMARY)}. Ask a price question to see the failover."
+            reply = f"🧪 Simulating an outage of {name(sources['primary'])}. Ask a price question to see the failover."
         elif "end outage" in lower:
             OUTAGE_FLAG.unlink(missing_ok=True)
-            reply = f"✅ Outage over: {name(DESK_PRIMARY)} is the main source again."
+            reply = f"✅ Outage over: {name(sources['primary'])} is the main source again."
+        elif re.search(r"\bre-?test\b", lower):
+            await ctx.send(sender, text_message("🔑 Asking Answer Key to re-test both price sources against Coinbase "
+                                                "live. About a minute…"))
+            reply = await retest(ctx)
         elif coins_in(text):
             await ctx.send(sender, text_message("🏦 On it: redacting your message, then getting a verified price…"))
             reply = await answer(ctx, text)
@@ -194,7 +215,8 @@ def build_desk(examiner_address: str, own_addresses: set[str], local: bool = Fal
     async def watch_bought_agents(ctx: Context):
         async def ask_pulse():
             await asyncio.sleep(8)  # let the mailbox connect first
-            await ctx.send(examiner_address, text_message("watch " + " ".join(BOUGHT) + " every 5 min"))
+            labeled = " ".join(f"{n}={a}" for a, (n, _) in BOUGHT.items())
+            await ctx.send(examiner_address, text_message(f"watch {labeled} every 5 min"))
         asyncio.get_running_loop().create_task(ask_pulse())
 
     agent.include(chat, publish_manifest=True)

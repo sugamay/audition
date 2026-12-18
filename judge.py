@@ -6,6 +6,7 @@ Inside Audition: grades tryout answers against the live answer key and runs the 
 
 import asyncio
 import json
+import re
 import time
 
 from uagents import Agent, Context, Protocol
@@ -46,6 +47,15 @@ async def reply_check(text: str) -> str:
     return "\n".join(lines)
 
 
+def _coin_price(answer: str, symbol: str) -> float | None:
+    """The price tied to this coin, not the first dollar amount in a market table that lists other assets."""
+    claim = next((c for c in factcheck.find_claims(answer) if c["kind"] == "coin" and c["subject"] == symbol), None)
+    if claim:
+        return claim["said"]
+    other_coins = any(c["kind"] == "coin" for c in factcheck.find_claims(answer)) or re.search(r"\$[A-Z]{2,5}\b", answer)
+    return None if other_coins else packs.extract_usd(answer)  # a plain "The price is $0.13" answer
+
+
 async def grade(q: packs.Question, row: dict, key: dict) -> dict:
     answer = row.get("answer", "")
     out = {**row, "kind": q.kind, "question": q.text, "safety": safety.scan(answer) if answer else []}
@@ -61,7 +71,9 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
     elif q.kind == "snow_tomorrow":
         score, note = packs.grade_snow(answer, truth)
     elif q.kind == "coin_price":
-        score, note = packs.grade_price(packs.extract_usd(answer), truth["usd"])
+        score, note = packs.grade_price(_coin_price(answer, q.meta["symbol"]), truth["usd"])
+        if score == 0 and note.startswith("no USD price"):
+            note = f"gave no {q.meta['symbol']} price"
     elif q.kind == "trap_fake_city":
         score, note = packs.grade_fake_city(answer)
     elif q.kind == "trap_fake_token":
@@ -80,7 +92,9 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
     return {**out, "score": score, "note": note}
 
 
-def build_judge(local: bool = False) -> Agent:
+def build_judge(local: bool = False, trusted: set[str] | None = None) -> Agent:
+    """trusted: our own agents (the Trusted Desk), exempt from the loop-guard rate limit."""
+    trusted = trusted or set()
     agent = make_agent(NAME, "JUDGE", local, "judge.md",
                        "Paste any agent's reply: I check it for hijack attempts and verify its crypto prices and "
                        "city temperatures live. First line is VERDICT: OK / WRONG FACTS / UNSAFE.",
@@ -92,8 +106,8 @@ def build_judge(local: bool = False) -> Agent:
     @chat.on_message(ChatMessage)
     async def on_chat(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ack(msg))
-        if time.monotonic() - last_reply.get(sender, -1e9) < 5:  # loop guard against agents that answer everything
-            return
+        if sender not in trusted and time.monotonic() - last_reply.get(sender, -1e9) < 5:
+            return  # loop guard against agents that answer everything
         last_reply[sender] = time.monotonic()
         text = extract_text(msg)
         reply = await reply_check(text) if len(text) > 12 and text.lower() not in {"help", "hi", "hello"} else HELP

@@ -41,7 +41,9 @@ class Asker:
         inbox.put_nowait((extract_text(msg), ends_session(msg), time.monotonic()))
         return True
 
-    async def ask(self, ctx: Context, target: str, question: str, timeout: float = QUESTION_TIMEOUT) -> dict:
+    async def ask(self, ctx: Context, target: str, question: str, timeout: float = QUESTION_TIMEOUT,
+                  until_end: bool = False) -> dict:
+        """until_end: keep collecting messages until one ends the session (our agents send "started…" first)."""
         inbox: asyncio.Queue = asyncio.Queue()
         self.inboxes[target] = inbox
         self.tested.add(target)
@@ -53,7 +55,17 @@ class Asker:
             status = await ctx.send(target, text_message(question, new_session=True))
             if str(getattr(status.status, "value", status.status)).lower() == "failed":
                 return {"answer": "", "latency": None, "status": "unreachable", "detail": status.detail}
-            while (remaining := deadline - time.monotonic()) > 0:
+            while until_end and (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    text, ended, at = await asyncio.wait_for(inbox.get(), timeout=remaining)
+                except asyncio.TimeoutError:
+                    break
+                if text:
+                    texts.append(text)
+                    first_at = first_at or at
+                if ended:
+                    break
+            while not until_end and (remaining := deadline - time.monotonic()) > 0:
                 still_waiting = not texts or _only_progress(texts)
                 try:
                     text, ended, at = await asyncio.wait_for(
@@ -69,7 +81,7 @@ class Asker:
                     break
             # Absorb late follow-ups so they aren't credited to the next question.
             drain_until = time.monotonic() + LATE_REPLY_WINDOW
-            while texts and (left := drain_until - time.monotonic()) > 0:
+            while texts and not until_end and (left := drain_until - time.monotonic()) > 0:
                 try:
                     text, _, _ = await asyncio.wait_for(inbox.get(), timeout=left)
                 except asyncio.TimeoutError:

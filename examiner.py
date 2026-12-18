@@ -18,7 +18,7 @@ from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage
 import agentverse
 import packs
 from asker import Asker
-from base import ADDRESS_RE, make_agent
+from base import ADDRESS_RE, LABELED, make_agent
 from config import PULSE_FILE, QUESTION_TIMEOUT
 from messages import ExamResults, StartAudition, ack, extract_text, short, text_message
 
@@ -127,13 +127,14 @@ def build_examiner(judge_address: str, local: bool = False) -> Agent:
             every = re.search(r"every\s+(\d+)\s*min", lower)
             every_min = max(MIN_EVERY_MIN, int(every.group(1))) if every else DEFAULT_EVERY_MIN
             prompt = re.search(r"prompt\s*[:=]\s*(.+)$", text, re.I | re.S)
+            named = {address: label.replace('-', ' ') for label, address in LABELED.findall(text)}
             lines = []
             for target in targets[:3]:
                 watch = watches.setdefault(target, {"owners": [], "history": [], "state": "unknown", "fails": 0})
                 if sender not in watch["owners"]:
                     watch["owners"].append(sender)
                 watch.update(every=every_min * 60, prompt=prompt.group(1).strip() if prompt else PING_PROMPT,
-                             label=await asyncio.to_thread(agentverse.label, target) or short(target))
+                             label=named.get(target) or await asyncio.to_thread(agentverse.label, target) or short(target))
                 result = await check_watch(ctx, target)
                 first = (f"answered in {result['latency']:.1f}s" if result and result["status"] == "answered"
                          else "didn't answer the first check")

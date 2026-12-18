@@ -15,14 +15,13 @@ from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage
 
 import agentverse
 import scoring
-from base import ADDRESS_RE, make_agent
+from base import ADDRESS_RE, LABELED, make_agent
 from config import QUESTION_TIMEOUT, REPORTS
 from messages import AuditionReport, StartAudition, ack, extract_text, text_message
 from packs import detect_pack
 
 NAME = "Answer Key: test before you buy"
 MAX_CANDIDATES = 8
-LABELED = re.compile(r"([A-Za-z][\w'.-]*)\s*[=:]\s*(agent1q[02-9ac-hj-np-z]{40,70})")
 COMMANDS = re.compile(r"\b(audition|test|tryout|compare|demo|recheck|re-check|re-audition|reaudition)\b|agent1q", re.I)
 SEARCH_QUERIES = {"weather": "weather", "crypto": "crypto price", "translation": "translation"}
 

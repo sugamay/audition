@@ -7,6 +7,7 @@ from uagents import Agent
 from config import READMES, seed
 
 ADDRESS_RE = re.compile(r"agent1q[02-9ac-hj-np-z]{40,70}")
+LABELED = re.compile(r"([A-Za-z][\w'.-]*)\s*[=:]\s*(agent1q[02-9ac-hj-np-z]{40,70})")  # Name=agent1q…
 
 
 AVATAR = "https://api.dicebear.com/9.x/initials/png?size=256&seed={initials}&backgroundColor={color}"
