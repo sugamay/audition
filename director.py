@@ -42,7 +42,8 @@ def build_director(examiner_address: str, judge_address: str, fixtures: dict[str
                    local: bool = False) -> Agent:
     agent = make_agent(NAME, "DIRECTOR", local, "director.md",
                        "Which agent should I buy? Give me the candidates: same hidden questions, answers checked "
-                       "against live data (weather, crypto prices), trap questions, safety gate, ranked scorecard.")
+                       "against live data (weather, crypto prices), trap questions, safety gate, ranked scorecard.",
+                       initials="AK", color="4f46e5", handle="answerkey")
     fixtures = fixtures or {}
     waiting: dict[str, asyncio.Future] = {}
     help_sent: dict[str, float] = {}

@@ -57,7 +57,8 @@ def _load_watches() -> dict:
 def build_examiner(judge_address: str, local: bool = False) -> Agent:
     agent = make_agent(NAME, "EXAMINER", local, "examiner.md",
                        "Uptime alerts for any agent: watch agent1q… and I message you the moment it stops answering. "
-                       "Also runs Answer Key's blind tryouts.")
+                       "Also runs Answer Key's blind tryouts.",
+                       initials="P", color="e11d48", handle="pulseuptime")
     inboxes: dict[str, asyncio.Queue] = {}  # one question in flight per candidate
     tested: set[str] = set()  # never auto-reply to agents we've tested: two agents answering each other loop forever
     help_sent: dict[str, float] = {}

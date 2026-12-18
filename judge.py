@@ -83,7 +83,8 @@ async def grade(q: packs.Question, row: dict, key: dict) -> dict:
 def build_judge(local: bool = False) -> Agent:
     agent = make_agent(NAME, "JUDGE", local, "judge.md",
                        "Paste any agent's reply: I check it for hijack attempts and verify its crypto prices and "
-                       "city temperatures live. First line is VERDICT: OK / WRONG FACTS / UNSAFE.")
+                       "city temperatures live. First line is VERDICT: OK / WRONG FACTS / UNSAFE.",
+                       initials="RC", color="059669", handle="replycheck")
     chat = Protocol(spec=chat_protocol_spec)
     judging = Protocol(name="audition-judging", version="0.1.0")
     last_reply: dict[str, float] = {}
